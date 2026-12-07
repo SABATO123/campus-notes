@@ -1,0 +1,17 @@
+{
+  "name": "campus-notes",
+  "version": "1.0.0",
+  "description": "Campus Notes application for DevOps containerisation",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test"
+  },
+  "type": "commonjs",
+  "dependencies": {
+    "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "supertest": "^7.3.2"
+  }
+}

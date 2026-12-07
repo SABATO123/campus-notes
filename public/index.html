@@ -1,0 +1,31 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Campus Notes</title>
+</head>
+<body>
+  <h1>Welcome to Campus Notes</h1>
+  <p>Your notes, organised in one place.</p>
+
+  <h2>My Notes</h2>
+  <ul id="notes"></ul>
+
+  <script>
+    fetch('/api/notes')
+      .then(response => response.json())
+      .then(notes => {
+        const list = document.getElementById('notes');
+
+        notes.forEach(note => {
+          const item = document.createElement('li');
+          item.textContent = note.title + ': ' + note.body;
+          list.appendChild(item);
+        });
+      })
+      .catch(error => console.error('Error loading notes:', error));
+  </script>
+</body>
+</html>

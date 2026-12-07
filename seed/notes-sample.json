@@ -1,0 +1,20 @@
+[
+  {
+    "id": 1,
+    "title": "Learn Node.js",
+    "body": "Practice using Node.js for development operations.",
+    "author": "Sabato"
+  },
+  {
+    "id": 2,
+    "title": "Learn JSON",
+    "body": "JSON stores structured data using objects and arrays.",
+    "author": "Sabato"
+  },
+  {
+    "id": 3,
+    "title": "Learn DevOps",
+    "body": "Practice automation, testing, and deployment.",
+    "author": "Sabato"
+  }
+]
