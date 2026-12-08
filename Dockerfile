@@ -1,4 +1,14 @@
-FROM gcr.io/distroless/nodejs24-debian13
+# Stage 1: Install production dependencies
+FROM node:24-slim AS deps
+
+WORKDIR /app
+
+COPY package*.json ./
+
+RUN npm ci --omit=dev --no-audit --no-fund
+
+# Stage 2: Build the production application image
+FROM node:24-slim
 
 WORKDIR /app
 
@@ -6,14 +16,17 @@ ENV NODE_ENV=production \
     PORT=3000 \
     NOTES_FILE=/data/notes.json
 
-COPY --from=deps --chown=65532:0 /app/node_modules ./node_modules
+COPY --from=deps /app/node_modules ./node_modules
 
-COPY --from=deps --chown=65532:0 /data /data
+COPY src ./src
+COPY public ./public
+COPY seed ./seed
+COPY package.json ./
 
-COPY --chown=65532:0 . .
+RUN mkdir -p /data && chown -R node:node /app /data
 
-USER 65532:0
+USER node
 
 EXPOSE 3000
 
-CMD ["src/server.js"]
+CMD ["node", "src/server.js"]
