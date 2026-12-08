@@ -20,7 +20,6 @@ pipeline {
     triggers {
         pollSCM('H/2 * * * *')
     }
-
     environment {
         // Local, lab-only image tag for this build
         IMAGE = "campus-notes:ci-${env.BUILD_NUMBER}"
@@ -48,10 +47,10 @@ pipeline {
             agent {
                 docker {
                     image 'node:24-slim'
+                    args '-u root'
                     reuseNode true
                 }
             }
-
             environment {
                 // Keep npm cache inside the workspace
                 npm_config_cache = "${WORKSPACE}/.npm"
