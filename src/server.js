@@ -1,67 +1,206 @@
-
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const app = express();
 const PORT = process.env.PORT || 3000;
-
-app.use(express.json());
-app.use(express.static(path.join(__dirname, '../public')));
-
-// Load sample notes from the seed file
 const seedPath = path.join(__dirname, '../seed/notes-sample.json');
+const allowedFields = new Set(['title', 'body', 'author', 'category', 'favorite']);
 
-let notes = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
-
-// Health check for Docker
-app.get('/health', (req, res) => {
-  res.status(200).json({ status: 'OK' });
-});
-
-// Get all notes
-app.get('/api/notes', (req, res) => {
-  res.json(notes);
-});
-
-// Get one note by ID
-app.get('/api/notes/:id', (req, res) => {
-  const note = notes.find(
-    (item) => item.id === Number(req.params.id)
-  );
-
-  if (!note) {
-    return res.status(404).json({ error: 'Note not found' });
+function readNotes(notesFile) {
+  if (!notesFile) {
+    return JSON.parse(fs.readFileSync(seedPath, 'utf8'));
   }
 
-  res.json(note);
-});
+  try {
+    return JSON.parse(fs.readFileSync(notesFile, 'utf8'));
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      throw error;
+    }
 
-// Add a new note
-app.post('/api/notes', (req, res) => {
-  const { title, body, author } = req.body;
+    const seedNotes = JSON.parse(fs.readFileSync(seedPath, 'utf8'));
+    fs.mkdirSync(path.dirname(notesFile), { recursive: true });
+    fs.writeFileSync(notesFile, `${JSON.stringify(seedNotes, null, 2)}\n`);
+    return seedNotes;
+  }
+}
 
-  if (!title || !body) {
-    return res.status(400).json({
-      error: 'title and body are required'
+function saveNotes(notesFile, notes) {
+  if (!notesFile) {
+    return;
+  }
+
+  fs.mkdirSync(path.dirname(notesFile), { recursive: true });
+  const temporaryFile = `${notesFile}.${process.pid}.tmp`;
+  fs.writeFileSync(temporaryFile, `${JSON.stringify(notes, null, 2)}\n`);
+  fs.renameSync(temporaryFile, notesFile);
+}
+
+function validateFields(input, { partial = false } = {}) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return 'A note object is required';
+  }
+
+  const fields = Object.keys(input);
+  if (fields.some((field) => !allowedFields.has(field))) {
+    return 'Only title, body, author, category, and favorite are allowed';
+  }
+
+  if (partial && fields.length === 0) {
+    return 'At least one note field is required';
+  }
+
+  for (const [field, maxLength] of [
+    ['title', 120],
+    ['body', 5000],
+    ['author', 80],
+    ['category', 50]
+  ]) {
+    if (!Object.hasOwn(input, field)) {
+      if (!partial && (field === 'title' || field === 'body')) {
+        return `${field} is required`;
+      }
+      continue;
+    }
+
+    if (typeof input[field] !== 'string' || !input[field].trim()) {
+      return `${field} must be a non-empty string`;
+    }
+    if (input[field].trim().length > maxLength) {
+      return `${field} must be ${maxLength} characters or fewer`;
+    }
+  }
+
+  if (Object.hasOwn(input, 'favorite') && typeof input.favorite !== 'boolean') {
+    return 'favorite must be a boolean';
+  }
+
+  return null;
+}
+
+function createApp({ notesFile = process.env.NOTES_FILE || path.join(__dirname, '../data/notes.json') } = {}) {
+  const app = express();
+  let notes = readNotes(notesFile);
+
+  app.use(express.json({ limit: '32kb' }));
+  app.use(express.static(path.join(__dirname, '../public')));
+
+  app.get('/health', (req, res) => {
+    res.status(200).json({ status: 'OK' });
+  });
+
+  app.get('/api/notes', (req, res) => {
+    const query = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+    const category = typeof req.query.category === 'string' ? req.query.category : '';
+    const favoritesOnly = req.query.favorite === 'true';
+    const filteredNotes = notes.filter((note) => {
+      const matchesQuery = !query
+        || `${note.title} ${note.body} ${note.author || ''} ${note.category || ''}`.toLowerCase().includes(query);
+      const matchesCategory = !category || (note.category || 'General') === category;
+      return matchesQuery && matchesCategory && (!favoritesOnly || note.favorite === true);
     });
-  }
 
-  const newNote = {
-    id: notes.length
-      ? Math.max(...notes.map((note) => note.id)) + 1
-      : 1,
-    title,
-    body,
-    author: author || 'Anonymous'
-  };
+    res.json(filteredNotes);
+  });
 
-  notes.push(newNote);
+  app.get('/api/notes/:id', (req, res) => {
+    const note = notes.find((item) => item.id === Number(req.params.id));
+    if (!note) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+    res.json(note);
+  });
 
-  res.status(201).json(newNote);
-});
+  app.post('/api/notes', (req, res) => {
+    const error = validateFields(req.body);
+    if (error) {
+      return res.status(400).json({ error });
+    }
 
-// Start server only when this file is run directly
+    const newNote = {
+      id: notes.reduce((maxId, note) => Math.max(maxId, note.id), 0) + 1,
+      title: req.body.title.trim(),
+      body: req.body.body.trim(),
+      author: req.body.author?.trim() || 'You',
+      category: req.body.category?.trim() || 'General',
+      favorite: req.body.favorite ?? false
+    };
+
+    notes.push(newNote);
+    try {
+      saveNotes(notesFile, notes);
+    } catch (saveError) {
+      notes.pop();
+      throw saveError;
+    }
+    res.status(201).json(newNote);
+  });
+
+  app.patch('/api/notes/:id', (req, res) => {
+    const note = notes.find((item) => item.id === Number(req.params.id));
+    if (!note) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+
+    const error = validateFields(req.body, { partial: true });
+    if (error) {
+      return res.status(400).json({ error });
+    }
+
+    const previousNote = { ...note };
+    for (const field of Object.keys(req.body)) {
+      note[field] = field === 'favorite' ? req.body[field] : req.body[field].trim();
+    }
+    try {
+      saveNotes(notesFile, notes);
+    } catch (saveError) {
+      Object.assign(note, previousNote);
+      throw saveError;
+    }
+    res.json(note);
+  });
+
+  app.delete('/api/notes/:id', (req, res) => {
+    const noteIndex = notes.findIndex((item) => item.id === Number(req.params.id));
+    if (noteIndex === -1) {
+      return res.status(404).json({ error: 'Note not found' });
+    }
+
+    const [deletedNote] = notes.splice(noteIndex, 1);
+    try {
+      saveNotes(notesFile, notes);
+    } catch (saveError) {
+      notes.splice(noteIndex, 0, deletedNote);
+      throw saveError;
+    }
+    res.status(204).end();
+  });
+
+  app.use('/api', (req, res) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
+  app.use((error, req, res, next) => {
+    if (res.headersSent) {
+      return next(error);
+    }
+
+    if (error instanceof SyntaxError && error.status === 400 && 'body' in error) {
+      return res.status(400).json({ error: 'Request body must be valid JSON' });
+    }
+    if (error.type === 'entity.too.large') {
+      return res.status(413).json({ error: 'Request body is too large' });
+    }
+
+    console.error('Request failed:', error);
+    res.status(500).json({ error: 'Unable to save notes' });
+  });
+
+  return app;
+}
+
+const app = createApp();
+
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Campus Notes server listening on port ${PORT}`);
@@ -69,3 +208,4 @@ if (require.main === module) {
 }
 
 module.exports = app;
+module.exports.createApp = createApp;
