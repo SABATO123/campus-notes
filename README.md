@@ -42,3 +42,4 @@ npm test
 ```
 
 The app does not currently include user accounts; the notes API is intended for a local or trusted single-user deployment.
+CI: Jenkins declarative pipeline (Activity 13)
