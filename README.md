@@ -34,7 +34,7 @@ the app starts for the first time. Set `NOTES_FILE` to choose another path.
 
 | Method | Route | Description |
 | --- | --- | --- |
-| `POST` | `/login` | Authenticate and set an HTTP-only JWT session cookie |
+| `POST` | `/login` | Authenticate with JSON or form-encoded credentials and set an HTTP-only JWT session cookie |
 | `POST` | `/logout` | Clear the session cookie |
 | `GET` | `/` | Protected notes page |
 | `GET` | `/api/session` | Current signed-in user's public details |

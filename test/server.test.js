@@ -25,6 +25,17 @@ test('GET /health returns OK', async () => {
   assert.equal(response.body.status, 'OK');
 });
 
+test('POST /login accepts form-encoded credentials', async () => {
+  const response = await request(createApp({ notesFile: null }))
+    .post('/login')
+    .type('form')
+    .send({ username: 'admin', password: 'admin123' });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(response.body, { user: { username: 'admin', role: 'admin' } });
+  assert.match(response.headers['set-cookie'][0], /HttpOnly/i);
+});
+
 test('GET /api/notes returns the sample notes', async () => {
   const app = await createTestApp();
   const response = await app.get('/api/notes');
