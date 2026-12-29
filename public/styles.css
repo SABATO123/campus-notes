@@ -133,6 +133,9 @@ button { cursor: pointer; }
   border-bottom: 1px solid var(--line);
 }
 
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
+.topbar-actions a { text-decoration: none; }
+
 .breadcrumb { display: flex; align-items: center; gap: 10px; color: #99a1ad; font-size: 12px; }
 .breadcrumb strong { color: #525d6b; font-weight: 600; }
 .breadcrumb-dot { color: #c4cad2; }
@@ -252,6 +255,14 @@ kbd { display: grid; width: 18px; height: 19px; flex: 0 0 auto; place-items: cen
 .toast.visible { transform: translateY(0); opacity: 1; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; clip-path: inset(50%); }
 
+.auth-page { display: grid; min-height: 100vh; place-items: center; padding: 24px; }
+.auth-card { width: min(420px, 100%); padding: 34px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.auth-card .brand { margin: 0 0 32px; }
+.auth-card h1 { margin-bottom: 8px; font-size: 27px; }
+.auth-card .subtitle { margin-bottom: 24px; line-height: 1.6; }
+.auth-card .button { width: 100%; margin-top: 12px; }
+.auth-error { min-height: 18px; margin: 10px 0 0; color: #c34e5b; font-size: 12px; }
+
 @media (max-width: 1150px) {
   .main-content { padding: 0 34px; }
   .notes-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -267,6 +278,8 @@ kbd { display: grid; width: 18px; height: 19px; flex: 0 0 auto; place-items: cen
   .nav-count { font-size: 10px; }
   .main-content { min-height: calc(100vh - 60px); margin-left: 0; padding: 0 20px; }
   .topbar { height: 62px; }
+  .topbar-actions { gap: 5px; }
+  .topbar-actions .button { min-height: 34px; padding: 0 8px; font-size: 11px; }
   .page-heading { min-height: 176px; margin-top: 20px; padding: 25px; }
   .heading-decoration { right: 12px; width: 110px; height: 110px; opacity: .65; }
   .subtitle { max-width: 280px; line-height: 1.6; }
@@ -276,6 +289,7 @@ kbd { display: grid; width: 18px; height: 19px; flex: 0 0 auto; place-items: cen
 @media (max-width: 560px) {
   .main-content { padding: 0 15px; }
   .breadcrumb { gap: 7px; font-size: 11px; }
+  .breadcrumb > span:first-child, .breadcrumb-dot { display: none; }
   .top-create { min-height: 36px; padding: 0 10px; font-size: 12px; }
   .page-heading { min-height: 159px; padding: 22px 18px; }
   .heading-decoration { right: -25px; opacity: .42; }

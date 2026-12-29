@@ -21,6 +21,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY src ./src
 COPY public ./public
 COPY seed ./seed
+COPY archives ./archives
 COPY package.json ./
 
 RUN mkdir -p /data && chown -R node:node /app /data

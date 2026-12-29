@@ -1,0 +1,13 @@
+ITLDO801 Development Operations
+Activity 14: Authentication, authorization, and integration testing
+
+Learning goals
+- Describe how authenticated sessions protect application routes.
+- Explain the difference between authentication and role-based authorization.
+- Run endpoint integration tests against a deployed application.
+
+Practice task
+Sign in as a staff user, create a note about your CI pipeline, and download
+the course materials archive. Then sign in as an administrator and inspect
+the user list. Confirm that a staff account and an anonymous visitor cannot
+open the administrator-only user list.

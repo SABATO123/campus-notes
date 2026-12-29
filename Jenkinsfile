@@ -1,5 +1,5 @@
 // Jenkinsfile: declarative CI pipeline for the campus-notes web application
-// Activity 13
+// Activity 13 and 14
 
 pipeline {
     // Default agent: any Jenkins agent that has the Docker CLI
@@ -23,6 +23,9 @@ pipeline {
     environment {
         // Local, lab-only image tag for this build
         IMAGE = "campus-notes:ci-${env.BUILD_NUMBER}"
+
+        // Requested release-style name, built locally and removed during cleanup
+        RELEASE_IMAGE = "campus-notes-sabato:v1.0.0"
 
         // Private, internal-only Docker network
         CI_NET = "cn-ci-${env.BUILD_NUMBER}"
@@ -68,9 +71,22 @@ pipeline {
             }
         }
 
+        stage('Unit tests') {
+            agent {
+                docker {
+                    image 'node:24-slim'
+                    args '-u root'
+                    reuseNode true
+                }
+            }
+            steps {
+                sh 'npm test -- --test-reporter=junit --test-reporter-destination=unit-results.xml'
+            }
+        }
+
         stage('Build image') {
             steps {
-                sh 'docker build --pull -t "$IMAGE" .'
+                sh 'docker build --pull -t "$IMAGE" -t "$RELEASE_IMAGE" .'
             }
         }
 
@@ -82,7 +98,7 @@ pipeline {
 
                     # Start application without publishing a host port
                     docker run -d --name "$APP" --network "$CI_NET" --network-alias campusnotes \
-                        -e SESSION_SECRET=ci-only-not-a-secret "$IMAGE"
+                        -e JWT_SECRET=ci-only-test-secret-at-least-32-bytes-long "$IMAGE"
 
                     # Evidence 1: no published ports
                     test -z "$(docker port "$APP")" && echo "OK: no published ports"
@@ -112,6 +128,22 @@ pipeline {
                 '''
             }
         }
+
+        stage('Integration tests') {
+            steps {
+                sh '''
+                    docker run --rm --network "$CI_NET" \
+                        -v "$WORKSPACE:/workspace" -w /workspace \
+                        -e BASE_URL=http://campusnotes:3000 \
+                        -e EXPECT_SECURE_COOKIE=true \
+                        -e ARCHIVE_PATH=/workspace/archives/itl-do801-course-materials.zip \
+                        node:24-slim node --test \
+                        --test-reporter=junit \
+                        --test-reporter-destination=integration-results.xml \
+                        integration/endpoints.it.js
+                '''
+            }
+        }
     }
 
     post {
@@ -121,7 +153,9 @@ pipeline {
                 docker rm -f "$APP" >/dev/null 2>&1 || true
                 docker network rm "$CI_NET" >/dev/null 2>&1 || true
                 docker image rm "$IMAGE" >/dev/null 2>&1 || true
+                docker image rm "$RELEASE_IMAGE" >/dev/null 2>&1 || true
             '''
+            junit testResults: 'unit-results.xml,integration-results.xml', allowEmptyResults: true
         }
 
         failure {

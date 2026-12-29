@@ -4,30 +4,40 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+process.env.JWT_SECRET ??= 'unit-test-only-secret-long-enough-for-hmac';
 const { createApp } = require('../src/server');
 
-function createTestApp() {
-  return createApp({ notesFile: null });
+async function signIn(agent, username = 'mutesi', password = 'lab-week-3') {
+  const response = await agent.post('/login').send({ username, password });
+  assert.equal(response.status, 200);
+}
+
+async function createTestApp(notesFile = null) {
+  const agent = request.agent(createApp({ notesFile }));
+  await signIn(agent);
+  return agent;
 }
 
 test('GET /health returns OK', async () => {
-  const response = await request(createTestApp()).get('/health');
+  const app = await createTestApp();
+  const response = await app.get('/health');
   assert.equal(response.status, 200);
   assert.equal(response.body.status, 'OK');
 });
 
 test('GET /api/notes returns the sample notes', async () => {
-  const response = await request(createTestApp()).get('/api/notes');
+  const app = await createTestApp();
+  const response = await app.get('/api/notes');
   assert.equal(response.status, 200);
   assert.equal(response.body.length, 3);
   assert.equal(response.body[0].title, 'Learn Node.js');
 });
 
 test('GET /api/notes supports search, subject, and favorite filters', async () => {
-  const app = createTestApp();
-  await request(app).patch('/api/notes/1').send({ favorite: true });
+  const app = await createTestApp();
+  await app.patch('/api/notes/1').send({ favorite: true });
 
-  const response = await request(app)
+  const response = await app
     .get('/api/notes')
     .query({ q: 'node', category: 'General', favorite: 'true' });
   assert.equal(response.status, 200);
@@ -35,18 +45,19 @@ test('GET /api/notes supports search, subject, and favorite filters', async () =
 });
 
 test('GET /api/notes/:id returns a note or a JSON 404', async () => {
-  const app = createTestApp();
-  const found = await request(app).get('/api/notes/1');
+  const app = await createTestApp();
+  const found = await app.get('/api/notes/1');
   assert.equal(found.status, 200);
   assert.equal(found.body.title, 'Learn Node.js');
 
-  const missing = await request(app).get('/api/notes/999');
+  const missing = await app.get('/api/notes/999');
   assert.equal(missing.status, 404);
   assert.deepEqual(missing.body, { error: 'Note not found' });
 });
 
 test('POST /api/notes creates a normalized note with defaults', async () => {
-  const response = await request(createTestApp())
+  const app = await createTestApp();
+  const response = await app
     .post('/api/notes')
     .send({ title: '  Learn Docker  ', body: '  Practice containers.  ', category: 'DevOps' });
 
@@ -59,25 +70,25 @@ test('POST /api/notes creates a normalized note with defaults', async () => {
 });
 
 test('POST /api/notes rejects invalid fields and oversized notes', async () => {
-  const app = createTestApp();
-  const missingTitle = await request(app).post('/api/notes').send({ body: 'No title' });
+  const app = await createTestApp();
+  const missingTitle = await app.post('/api/notes').send({ body: 'No title' });
   assert.equal(missingTitle.status, 400);
   assert.match(missingTitle.body.error, /title is required/);
 
-  const invalidFavorite = await request(app)
+  const invalidFavorite = await app
     .post('/api/notes')
     .send({ title: 'Bad favorite', body: 'Text', favorite: 'yes' });
   assert.equal(invalidFavorite.status, 400);
 
-  const tooLong = await request(app)
+  const tooLong = await app
     .post('/api/notes')
     .send({ title: 'Too long', body: 'x'.repeat(5001) });
   assert.equal(tooLong.status, 400);
 });
 
 test('PATCH /api/notes/:id updates a note and rejects empty updates', async () => {
-  const app = createTestApp();
-  const updated = await request(app)
+  const app = await createTestApp();
+  const updated = await app
     .patch('/api/notes/1')
     .send({ title: 'Updated title', favorite: true });
   assert.equal(updated.status, 200);
@@ -85,17 +96,17 @@ test('PATCH /api/notes/:id updates a note and rejects empty updates', async () =
   assert.equal(updated.body.favorite, true);
   assert.equal(updated.body.body, 'Practice using Node.js for development operations.');
 
-  const invalid = await request(app).patch('/api/notes/1').send({});
+  const invalid = await app.patch('/api/notes/1').send({});
   assert.equal(invalid.status, 400);
 });
 
 test('DELETE /api/notes/:id removes a note', async () => {
-  const app = createTestApp();
-  const deleted = await request(app).delete('/api/notes/1');
+  const app = await createTestApp();
+  const deleted = await app.delete('/api/notes/1');
   assert.equal(deleted.status, 204);
-  assert.equal((await request(app).get('/api/notes/1')).status, 404);
+  assert.equal((await app.get('/api/notes/1')).status, 404);
 
-  const missing = await request(app).delete('/api/notes/999');
+  const missing = await app.delete('/api/notes/999');
   assert.equal(missing.status, 404);
 });
 
@@ -104,14 +115,16 @@ test('notes persist across app instances when a data file is configured', async 
   const notesFile = path.join(directory, 'notes.json');
 
   try {
-    const firstApp = createApp({ notesFile });
-    const created = await request(firstApp)
+    const firstApp = request.agent(createApp({ notesFile }));
+    await signIn(firstApp);
+    const created = await firstApp
       .post('/api/notes')
       .send({ title: 'Persistent note', body: 'Saved to disk.' });
     assert.equal(created.status, 201);
 
-    const secondApp = createApp({ notesFile });
-    const response = await request(secondApp).get(`/api/notes/${created.body.id}`);
+    const secondApp = request.agent(createApp({ notesFile }));
+    await signIn(secondApp);
+    const response = await secondApp.get(`/api/notes/${created.body.id}`);
     assert.equal(response.status, 200);
     assert.equal(response.body.title, 'Persistent note');
   } finally {
@@ -120,7 +133,8 @@ test('notes persist across app instances when a data file is configured', async 
 });
 
 test('malformed JSON receives a JSON validation error', async () => {
-  const response = await request(createTestApp())
+  const app = await createTestApp();
+  const response = await app
     .post('/api/notes')
     .set('Content-Type', 'application/json')
     .send('{"title":');

@@ -1,9 +1,17 @@
 const express = require('express');
 const fs = require('node:fs');
 const path = require('node:path');
+const crypto = require('node:crypto');
+const jwt = require('jsonwebtoken');
 
 const PORT = process.env.PORT || 3000;
 const seedPath = path.join(__dirname, '../seed/notes-sample.json');
+const usersPath = path.join(__dirname, '../seed/users.json');
+const defaultArchivePath = path.join(__dirname, '../archives/itl-do801-course-materials.zip');
+const SESSION_COOKIE = 'campusnotes_session';
+const JWT_ISSUER = 'campus-notes';
+const JWT_AUDIENCE = 'campus-notes';
+const SESSION_DURATION_MS = 60 * 60 * 1000;
 const allowedFields = new Set(['title', 'body', 'author', 'category', 'favorite']);
 
 function readNotes(notesFile) {
@@ -78,16 +86,121 @@ function validateFields(input, { partial = false } = {}) {
   return null;
 }
 
-function createApp({ notesFile = process.env.NOTES_FILE || path.join(__dirname, '../data/notes.json') } = {}) {
+function createApp({
+  notesFile = process.env.NOTES_FILE || path.join(__dirname, '../data/notes.json'),
+  archivePath = process.env.ARCHIVE_PATH || defaultArchivePath,
+  jwtSecret = process.env.JWT_SECRET
+} = {}) {
+  if (typeof jwtSecret !== 'string' || Buffer.byteLength(jwtSecret) < 32) {
+    throw new Error('JWT_SECRET must be set to a secret of at least 32 bytes');
+  }
+
   const app = express();
   let notes = readNotes(notesFile);
+  const users = JSON.parse(fs.readFileSync(usersPath, 'utf8'));
+  const cookieOptions = {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/',
+    maxAge: SESSION_DURATION_MS
+  };
+  const clearCookieOptions = {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: cookieOptions.secure,
+    path: '/'
+  };
 
   app.use(express.json({ limit: '32kb' }));
-  app.use(express.static(path.join(__dirname, '../public')));
 
   app.get('/health', (req, res) => {
     res.status(200).json({ status: 'OK' });
   });
+
+  app.post('/login', (req, res) => {
+    const { username, password } = req.body || {};
+    if (typeof username !== 'string' || typeof password !== 'string') {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+
+    const user = users.find((item) => item.username === username);
+    const dummySalt = 'campus-notes-invalid-account';
+    const [scheme, salt, hash] = user?.passwordHash.split('$') || [];
+    const validHash = scheme === 'scrypt' && /^[a-f\d]{128}$/i.test(hash || '');
+    const candidateSalt = validHash ? salt : dummySalt;
+    const expectedHash = validHash
+      ? Buffer.from(hash, 'hex')
+      : crypto.scryptSync('invalid-account-password', dummySalt, 64);
+    const passwordHash = crypto.scryptSync(password, candidateSalt, expectedHash.length);
+    const passwordMatches = crypto.timingSafeEqual(passwordHash, expectedHash);
+
+    if (!user || !validHash || !passwordMatches) {
+      return res.status(401).json({ error: 'Invalid username or password' });
+    }
+
+    const token = jwt.sign(
+      { sub: user.id },
+      jwtSecret,
+      {
+        algorithm: 'HS256',
+        expiresIn: '1h',
+        issuer: JWT_ISSUER,
+        audience: JWT_AUDIENCE
+      }
+    );
+    res.cookie(SESSION_COOKIE, token, cookieOptions);
+    res.json({ user: { username: user.username, role: user.role } });
+  });
+
+  app.post('/logout', (req, res) => {
+    res.clearCookie(SESSION_COOKIE, clearCookieOptions);
+    res.status(204).end();
+  });
+
+  function getAuthenticatedUser(req) {
+    const cookie = (req.headers.cookie || '')
+      .split(';')
+      .map((part) => part.trim())
+      .find((part) => part.startsWith(`${SESSION_COOKIE}=`));
+    if (!cookie) return null;
+
+    try {
+      const token = decodeURIComponent(cookie.slice(SESSION_COOKIE.length + 1));
+      const payload = jwt.verify(token, jwtSecret, {
+        algorithms: ['HS256'],
+        issuer: JWT_ISSUER,
+        audience: JWT_AUDIENCE
+      });
+      return users.find((user) => user.id === payload.sub) || null;
+    } catch {
+      return null;
+    }
+  }
+
+  function requireAuthentication(req, res, next) {
+    const user = getAuthenticatedUser(req);
+    if (!user) {
+      return res.status(401).json({ error: 'Authentication required' });
+    }
+    req.user = user;
+    next();
+  }
+
+  app.get(['/', '/index.html'], (req, res) => {
+    if (!getAuthenticatedUser(req)) {
+      return res.redirect('/login.html');
+    }
+    res.sendFile(path.join(__dirname, '../public/index.html'));
+  });
+
+  app.use(express.static(path.join(__dirname, '../public'), { index: false }));
+
+  app.get('/api/session', requireAuthentication, (req, res) => {
+    res.json({ user: { username: req.user.username, role: req.user.role } });
+  });
+
+  app.use('/api', requireAuthentication);
 
   app.get('/api/notes', (req, res) => {
     const query = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
@@ -174,6 +287,19 @@ function createApp({ notesFile = process.env.NOTES_FILE || path.join(__dirname, 
       throw saveError;
     }
     res.status(204).end();
+  });
+
+  app.get('/downloads/itl-do801-course-materials.zip', requireAuthentication, (req, res, next) => {
+    res.download(archivePath, 'ITLDO801-course-materials.zip', (error) => {
+      if (error && !res.headersSent) next(error);
+    });
+  });
+
+  app.get('/admin/users', requireAuthentication, (req, res) => {
+    if (req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Administrator permission required' });
+    }
+    res.json(users.map(({ username, role }) => ({ username, role })));
   });
 
   app.use('/api', (req, res) => {

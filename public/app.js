@@ -172,6 +172,15 @@ function openEditDialog(id) {
 }
 
 document.querySelector('#create-note').addEventListener('click', openCreateDialog);
+document.querySelector('#logout').addEventListener('click', async () => {
+  try {
+    const response = await fetch('/logout', { method: 'POST' });
+    if (!response.ok) throw new Error('Unable to sign out. Please try again.');
+    window.location.assign('/login.html');
+  } catch (error) {
+    showToast(error.message);
+  }
+});
 document.querySelector('.dialog-close').addEventListener('click', () => noteDialog.close());
 document.querySelector('.dialog-cancel').addEventListener('click', () => noteDialog.close());
 searchInput.addEventListener('input', render);

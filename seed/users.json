@@ -1,0 +1,14 @@
+[
+  {
+    "id": "admin",
+    "username": "admin",
+    "role": "admin",
+    "passwordHash": "scrypt$63974a471f80d60f36d0ce7af0afda7d$ef0ccba197146a81d6f933e95ebe6608c52a637ae495ee853a222c4a91c8b07be019d023716efba26d11b41c91f250254ae17619e2b233806e89a454a87c0601"
+  },
+  {
+    "id": "mutesi",
+    "username": "mutesi",
+    "role": "staff",
+    "passwordHash": "scrypt$bc5f03f01283f7959877662f807dddb3$dec1898e38fbba4fe5e7deb5cc3ce2b02e349d4364d1c953c37af5d2f8585018b4cb6b8415a150a18bf5d72fb75fc99e249949d7856b845dc10059970f608b85"
+  }
+]
